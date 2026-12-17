@@ -2,33 +2,51 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>東方LostWord Spine 立绘查看器</title>
   <script src="https://unpkg.com/@esotericsoftware/spine-webgl@4.1.23/dist/iife/spine-webgl.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; }
+    html {
+      height: 100%;
+      overflow: hidden;
+    }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: #1e1e24;
       color: #fff;
       display: flex;
-      height: 100vh;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      height: var(--app-height, 100dvh);
       overflow: hidden;
+      overscroll-behavior: none;
     }
 
     /* ---------- 左侧角色栏 ---------- */
     #sidebar {
       width: 240px;
+      height: 100%;
+      min-height: 0;
       flex-shrink: 0;
       background: #23232e;
       border-right: 1px solid #3d3d4d;
       display: flex;
       flex-direction: column;
-      transition: width .2s ease;
+      transition: width .2s ease, transform .2s ease;
       overflow: hidden;
+      z-index: 30;
     }
     body.side-hidden #sidebar { width: 0; border-right: none; }
+
+    #sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, .5);
+      z-index: 90;
+    }
 
     #sidebar-head {
       display: flex; align-items: center; justify-content: space-between;
@@ -36,20 +54,37 @@
     }
     #sidebar-head .title { font-size: 14px; font-weight: 600; white-space: nowrap; }
     #sidebar-head .count { font-size: 11px; color: #888; margin-left: 6px; }
+    #sidebar-close {
+      display: none;
+      background: none; border: none; color: #aaa; font-size: 18px;
+      line-height: 1; padding: 4px 6px; cursor: pointer; border-radius: 4px;
+    }
+    #sidebar-close:hover { background: #33333f; color: #fff; }
+
     #char-list {
-      list-style: none; overflow-y: auto; flex: 1; padding: 6px;
+      list-style: none;
+      overflow-y: auto;
+      overflow-x: hidden;
+      flex: 1;
+      min-height: 0;
+      padding: 6px 6px calc(28px + env(safe-area-inset-bottom, 0px)) 6px;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
     }
     #char-list li { margin-bottom: 2px; }
     #char-list .grp-head {
       width: 100%; text-align: left; background: none; border: none; color: #ccc;
-      padding: 6px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; white-space: nowrap;
+      padding: 6px 8px; border-radius: 4px; font-size: 13px; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     #char-list .grp-head:hover { background: #33333f; color: #fff; }
     #char-list .grp-head.active { background: #4a5a8a; color: #fff; }
-    #char-list .subs { padding-left: 14px; }
+    #char-list .subs { padding-left: 14px; list-style: none; }
     #char-list .set-btn {
       width: 100%; text-align: left; background: none; border: none; color: #999;
-      padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; white-space: nowrap;
+      padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     #char-list .set-btn:hover { background: #33333f; color: #fff; }
     #char-list .set-btn.active { color: #7fb0ff; font-weight: 600; }
@@ -58,7 +93,14 @@
     #char-list::-webkit-scrollbar-thumb { background: #444; border-radius: 4px; }
 
     /* ---------- 主区域 ---------- */
-    #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+    }
 
     #toolbar {
       background: #2b2b36;
@@ -71,7 +113,7 @@
       z-index: 10;
       flex-shrink: 0;
     }
-    .control-group { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .control-group { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
     label { color: #aaa; white-space: nowrap; }
     select, input[type="range"] {
       background: #3b3b4a;
@@ -86,12 +128,15 @@
     #char-toggle {
       background: #3b3b4a; border: 1px solid #555; color: #fff;
       padding: 3px 10px; border-radius: 4px; cursor: pointer; font-size: 13px;
+      white-space: nowrap;
     }
     #char-toggle:hover { background: #4a4a5a; }
     .hint { color: #777; font-size: 12px; margin-left: auto; white-space: nowrap; }
+    #scale-val, #speed-val { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 40px; }
 
     #canvas-container {
       flex: 1;
+      min-height: 0;
       position: relative;
       background: radial-gradient(circle, #323242 0%, #17171d 100%);
       overflow: hidden;
@@ -99,6 +144,8 @@
     canvas {
       width: 100%; height: 100%; display: block; cursor: grab;
       touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
     }
     canvas.dragging { cursor: grabbing; }
     #status {
@@ -108,21 +155,106 @@
       color: #888; font-size: 14px; text-align: center;
       pointer-events: none; max-width: 90%;
       line-height: 1.8;
+      white-space: pre-line;
     }
     #status.err { color: #ff8080; }
     #cur-name {
-      position: absolute; left: 12px; bottom: 10px;
+      position: absolute;
+      left: 12px;
+      bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       color: rgba(255,255,255,.55); font-size: 13px;
       pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.6);
+    }
+
+    /* ---------- 手机端响应式适配 ---------- */
+    @media (max-width: 768px) {
+      #sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: min(280px, 82vw);
+        height: 100%;
+        z-index: 100;
+        box-shadow: 4px 0 20px rgba(0, 0, 0, .55);
+        transform: translateX(0);
+      }
+      body.side-hidden #sidebar {
+        width: min(280px, 82vw);
+        transform: translateX(-100%);
+        border-right: none;
+        box-shadow: none;
+      }
+      body:not(.side-hidden) #sidebar-backdrop {
+        display: block;
+      }
+      #sidebar-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #char-list .grp-head {
+        padding: 9px 10px;
+        font-size: 14px;
+      }
+      #char-list .set-btn {
+        padding: 7px 10px;
+        font-size: 13px;
+      }
+
+      #toolbar {
+        padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px 10px;
+        gap: 8px 10px;
+      }
+      .control-group {
+        font-size: 12px;
+        gap: 5px;
+      }
+      #char-toggle {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      select {
+        padding: 5px 6px;
+        font-size: 13px;
+        max-width: 34vw;
+      }
+      .control-group.group-anim,
+      .control-group.group-skin {
+        flex: 1 1 auto;
+      }
+      .control-group.group-anim select,
+      .control-group.group-skin select {
+        flex: 1;
+        min-width: 0;
+        max-width: none;
+      }
+      .control-group.group-scale,
+      .control-group.group-speed {
+        flex: 1 1 45%;
+      }
+      .control-group.group-scale input[type="range"],
+      .control-group.group-speed input[type="range"] {
+        flex: 1;
+        min-width: 60px;
+        width: 100%;
+      }
+      .hint {
+        display: none;
+      }
     }
   </style>
 </head>
 <body>
 
+  <!-- 手机端侧栏遮罩 -->
+  <div id="sidebar-backdrop"></div>
+
   <!-- ================= 左侧角色列表 ================= -->
   <aside id="sidebar">
     <div id="sidebar-head">
       <div><span class="title">角色列表</span><span class="count" id="char-count"></span></div>
+      <button id="sidebar-close" title="关闭角色列表" aria-label="关闭角色列表">✕</button>
     </div>
     <ul id="char-list"></ul>
   </aside>
@@ -134,29 +266,29 @@
         <button id="char-toggle" title="显示/隐藏角色列表">☰ 角色</button>
       </div>
 
-      <div class="control-group">
+      <div class="control-group group-anim">
         <label for="anim-select">动作:</label>
         <select id="anim-select" disabled><option>请先加载角色</option></select>
       </div>
 
-      <div class="control-group">
+      <div class="control-group group-skin">
         <label for="skin-select">皮肤:</label>
         <select id="skin-select" disabled><option>默认</option></select>
       </div>
 
-      <div class="control-group">
+      <div class="control-group group-scale">
         <label for="scale-range">缩放:</label>
-        <input type="range" id="scale-range" min="0.05" max="8" step="0.01" value="1.0" />
+        <input type="range" id="scale-range" min="0.1" max="8" step="0.01" value="1.0" />
         <span id="scale-val">1.00x</span>
       </div>
 
-      <div class="control-group">
+      <div class="control-group group-speed">
         <label for="speed-range">速度:</label>
         <input type="range" id="speed-range" min="0.1" max="2" step="0.1" value="1.0" />
         <span id="speed-val">1.0x</span>
       </div>
 
-      <span class="hint">拖拽平移 · 滚轮缩放</span>
+      <span class="hint">拖拽平移 · 滚轮/双指缩放</span>
     </div>
 
     <div id="canvas-container">
@@ -186,14 +318,42 @@
     let skeleton = null;
     let animationState = null;
     let currentSpeed = 1.0;
-    let currentScale = 1.0;        // 当前显示倍率（与缩放滑块同步）
+    let baseScale = 1.0;           // 自动适配画布后的基准缩放倍率（显示为 1.00x）
+    let currentScale = 1.0;        // 相对基准的显示倍率（默认 1.00x，与缩放滑块同步）
     let groups = [];               // [{ folder, sets:[{folder, stem, urls}] }]
     let activeSet = null;          // 当前展示的三件套
     let loadSeq = 0;               // 加载序号：切换角色时作废仍在途的旧加载
     let oldTextures = [];          // 用于切换角色时释放旧纹理
-    let dragging = false;
-    let lastPos = { x: 0, y: 0 };
     let lastFrameTime = Date.now();
+
+    // 多点触控 / 拖拽状态
+    const activePointers = new Map(); // pointerId -> { x, y }
+    let lastDragPos = null;
+    let lastPinchDist = 0;
+    let lastPinchCenter = null;
+
+    function isMobileView() {
+      return window.innerWidth <= 768;
+    }
+
+    // 同步实际可见视口高度：修复手机端底部抬高 & 手机开“桌面版网页”时左侧列表底部截断的问题
+    function syncViewportHeight() {
+      const vv = window.visualViewport;
+      // 仅在未缩放网页本身时同步，避免系统缩放干扰
+      if (vv && Math.abs(vv.scale - 1) > 0.02) {
+        return;
+      }
+      const h = (vv ? vv.height : window.innerHeight) || document.documentElement.clientHeight;
+      if (h > 0) {
+        document.documentElement.style.setProperty("--app-height", Math.floor(h) + "px");
+      }
+      resizeCanvas();
+    }
+
+    // 手机端默认收起侧边栏，进页面直接看立绘
+    if (isMobileView()) {
+      document.body.classList.add("side-hidden");
+    }
 
     // ============================================================
     //  WebGL 初始化 / 渲染循环
@@ -201,8 +361,8 @@
     function resizeCanvas() {
       if (!canvas || !gl) return;
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.floor(canvas.clientWidth * dpr);
-      const h = Math.floor(canvas.clientHeight * dpr);
+      const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -219,14 +379,19 @@
       resizeCanvas();
     }
 
-    window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("resize", syncViewportHeight);
+    window.addEventListener("orientationchange", () => setTimeout(syncViewportHeight, 120));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncViewportHeight);
+    }
 
     function render() {
       requestAnimationFrame(render);
       resizeCanvas();
 
       const now = Date.now();
-      const delta = ((now - lastFrameTime) / 1000) * currentSpeed;
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      const delta = dt * currentSpeed;
       lastFrameTime = now;
 
       gl.clearColor(0, 0, 0, 0);
@@ -274,8 +439,8 @@
         }
       } catch (err) {
         console.error(err);
-        showStatus("无法读取 " + LIST_FILE + "：<br>" + err.message +
-          "<br>请确认 list.txt 与 index.html 在同一目录，并通过 http/https 访问页面。", true);
+        showStatus("无法读取 " + LIST_FILE + "：\n" + err.message +
+          "\n请确认 list.txt 与 index.html 在同一目录，并通过 http/https 访问页面。", true);
       }
     }
 
@@ -324,6 +489,14 @@
     // ============================================================
     //  渲染左侧角色列表
     // ============================================================
+    function onSelectSet(set) {
+      loadSet(set);
+      // 手机端选中角色后自动收起抽屉
+      if (isMobileView()) {
+        document.body.classList.add("side-hidden");
+      }
+    }
+
     function renderSidebar() {
       const ul = document.getElementById("char-list");
       ul.innerHTML = "";
@@ -347,13 +520,13 @@
             sb.className = "set-btn";
             sb.textContent = s.stem.replace(new RegExp("^" + g.folder + "_?"), "") || s.stem;
             sb.title = s.stem;
-            sb.addEventListener("click", () => { loadSet(s); });
+            sb.addEventListener("click", () => { onSelectSet(s); });
             subs.appendChild(sb);
           }
           li.appendChild(subs);
-          head.addEventListener("click", () => { loadSet(g.sets[0]); });
+          head.addEventListener("click", () => { onSelectSet(g.sets[0]); });
         } else {
-          head.addEventListener("click", () => { loadSet(g.sets[0]); });
+          head.addEventListener("click", () => { onSelectSet(g.sets[0]); });
         }
         ul.appendChild(li);
       }
@@ -430,17 +603,16 @@
         // 5. 实例化骨骼
         skeleton = new spine.Skeleton(skeletonData);
         skeleton.setToSetupPose();
-        skeleton.updateWorldTransform();
 
-        // 6. 相机居中并自动适配
-        fitCamera();
-
-        // 7. 动画状态
+        // 6. 动画状态
         const stateData = new spine.AnimationStateData(skeletonData);
         animationState = new spine.AnimationState(stateData);
 
-        // 8. 填充动作/皮肤下拉
+        // 7. 先填充动作/皮肤下拉并应用初始皮肤与动作（避免只用 default 皮肤计算包围盒）
         setupDropdowns(skeletonData);
+
+        // 8. 相机居中并自动适配（以适配后的初始尺寸作为 1.00x 基准）
+        fitCamera();
 
         // 9. 释放上一个角色的纹理
         disposeOldTextures();
@@ -465,10 +637,12 @@
     }
 
     // ============================================================
-    //  相机适配 / 缩放 / 拖动
+    //  相机适配 / 缩放 / 拖动 / 双指缩放
     // ============================================================
     function fitCamera() {
       if (!skeleton || !renderer) return;
+      resizeCanvas();
+      skeleton.updateWorldTransform();
       const offset = new spine.Vector2();
       const size = new spine.Vector2();
       skeleton.getBounds(offset, size, []);
@@ -479,37 +653,43 @@
       cam.setViewport(canvas.width, canvas.height);
 
       const maxDim = Math.max(size.x, size.y);
-      if (maxDim > 0) {
-        const d = Math.min(canvas.width / size.x, canvas.height / size.y) * 0.65;
-        applyZoom(clamp(d, 0.05, 8), null);
+      if (maxDim > 0 && size.x > 0 && size.y > 0) {
+        const fitRatio = isMobileView() ? 0.78 : 0.65;
+        baseScale = Math.min(canvas.width / size.x, canvas.height / size.y) * fitRatio;
       } else {
-        applyZoom(1, null);
+        baseScale = 1.0;
       }
+      // 将自动适配后的大小作为 1.00x 默认基准
+      currentScale = 1.0;
+      applyZoom(1.0, null);
     }
 
     function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 
-    // 设置显示倍率 d。anchor 存在时以该屏幕点为缩放中心（滚轮），否则以画面中心缩放
+    // 设置相对显示倍率 d（默认 1.00x）。anchor 存在时以该屏幕点(CSS坐标)为缩放中心
     function applyZoom(d, anchor) {
       if (!renderer) return;
-      d = clamp(d, 0.05, 8);
+      d = clamp(d, 0.1, 8);
       const cam = renderer.camera;
-      const oldD = currentScale;
+      const oldEff = baseScale * currentScale;
+      const newEff = baseScale * d;
 
-      if (anchor && skeleton) {
+      if (anchor && skeleton && oldEff > 0 && newEff > 0) {
         const rect = canvas.getBoundingClientRect();
-        const mx = anchor.x - rect.left;
-        const my = anchor.y - rect.top;
-        const cw = rect.width, ch = rect.height;
-        // 鼠标处的世界坐标
-        const wx = cam.position.x + (mx - cw / 2) / oldD;
-        const wy = cam.position.y + (ch / 2 - my) / oldD;
-        // 缩放后保持该世界点仍在鼠标处
-        cam.position.x = wx - (mx - cw / 2) / d;
-        cam.position.y = wy - (ch / 2 - my) / d;
+        const dpr = window.devicePixelRatio || 1;
+        const mx = (anchor.x - rect.left) * dpr;
+        const my = (anchor.y - rect.top) * dpr;
+        const cw = canvas.width;
+        const ch = canvas.height;
+        // 锚点处的世界坐标
+        const wx = cam.position.x + (mx - cw / 2) / oldEff;
+        const wy = cam.position.y + (ch / 2 - my) / oldEff;
+        // 缩放后保持该世界点仍在锚点处
+        cam.position.x = wx - (mx - cw / 2) / newEff;
+        cam.position.y = wy - (ch / 2 - my) / newEff;
       }
 
-      cam.zoom = 1 / d;
+      cam.zoom = 1 / newEff;
       currentScale = d;
 
       const slider = document.getElementById("scale-range");
@@ -517,26 +697,84 @@
       document.getElementById("scale-val").textContent = d.toFixed(2) + "x";
     }
 
-    // 拖动平移：把屏幕像素位移换算成世界位移（当前倍率 d 下 1px = 1/d 世界单位）
-    function startDrag(e) {
-      dragging = true;
-      lastPos = { x: e.clientX, y: e.clientY };
-      canvas.classList.add("dragging");
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-    }
-    function moveDrag(e) {
-      if (!dragging) return;
-      const dx = e.clientX - lastPos.x;
-      const dy = e.clientY - lastPos.y;
-      lastPos = { x: e.clientX, y: e.clientY };
+    function panCamera(dxCss, dyCss) {
       if (!renderer || !skeleton) return;
+      const dpr = window.devicePixelRatio || 1;
+      const eff = baseScale * currentScale;
+      if (eff <= 0) return;
       const cam = renderer.camera;
-      cam.position.x -= dx / currentScale;
-      cam.position.y += dy / currentScale;
+      cam.position.x -= (dxCss * dpr) / eff;
+      cam.position.y += (dyCss * dpr) / eff;
     }
-    function endDrag() {
-      dragging = false;
-      canvas.classList.remove("dragging");
+
+    function getPinchMetrics() {
+      const pts = Array.from(activePointers.values());
+      const p1 = pts[0], p2 = pts[1];
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const center = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      return { dist, center };
+    }
+
+    function onPointerDown(e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+
+      if (activePointers.size === 1) {
+        lastDragPos = { x: e.clientX, y: e.clientY };
+        lastPinchDist = 0;
+        lastPinchCenter = null;
+        canvas.classList.add("dragging");
+      } else if (activePointers.size === 2) {
+        const { dist, center } = getPinchMetrics();
+        lastPinchDist = dist;
+        lastPinchCenter = center;
+        lastDragPos = null;
+        canvas.classList.add("dragging");
+      }
+    }
+
+    function onPointerMove(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1 && lastDragPos) {
+        const dx = e.clientX - lastDragPos.x;
+        const dy = e.clientY - lastDragPos.y;
+        lastDragPos = { x: e.clientX, y: e.clientY };
+        panCamera(dx, dy);
+      } else if (activePointers.size >= 2) {
+        const { dist, center } = getPinchMetrics();
+        if (lastPinchCenter) {
+          panCamera(center.x - lastPinchCenter.x, center.y - lastPinchCenter.y);
+        }
+        if (lastPinchDist > 5 && dist > 5) {
+          const factor = dist / lastPinchDist;
+          applyZoom(currentScale * factor, center);
+        }
+        lastPinchDist = dist;
+        lastPinchCenter = center;
+      }
+    }
+
+    function onPointerUp(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 1) {
+        // 双指松开一只手后平滑切回单指拖动，避免跳动
+        const remain = Array.from(activePointers.values())[0];
+        lastDragPos = { x: remain.x, y: remain.y };
+        lastPinchDist = 0;
+        lastPinchCenter = null;
+      } else if (activePointers.size === 0) {
+        lastDragPos = null;
+        lastPinchDist = 0;
+        lastPinchCenter = null;
+        canvas.classList.remove("dragging");
+      } else if (activePointers.size >= 2) {
+        const { dist, center } = getPinchMetrics();
+        lastPinchDist = dist;
+        lastPinchCenter = center;
+      }
     }
 
     // ============================================================
@@ -556,20 +794,33 @@
         animSelect.appendChild(opt);
       });
 
-      const skins = data.skins.filter(s => s.name.toLowerCase() !== "default");
+      // 保留所有皮肤（包含 default），便于查看与切换
+      const skins = data.skins || [];
       skins.forEach(skin => {
         const opt = document.createElement("option");
         opt.value = skin.name;
         opt.textContent = skin.name;
         skinSelect.appendChild(opt);
       });
-      skinSelect.disabled = skins.length === 0;
+      skinSelect.disabled = skins.length <= 1;
+
+      // 首次加载时自动应用默认皮肤：优先 normal，其次首个非 default 皮肤，否则 default
+      if (skins.length > 0 && skeleton) {
+        const normalSkin = skins.find(s => s.name.toLowerCase() === "normal");
+        const nonDefaultSkin = skins.find(s => s.name.toLowerCase() !== "default");
+        const initialSkin = normalSkin || nonDefaultSkin || skins[0];
+        skeleton.setSkinByName(initialSkin.name);
+        skeleton.setSlotsToSetupPose();
+        skinSelect.value = initialSkin.name;
+      }
 
       if (data.animations.length > 0) {
         animationState.setAnimation(0, data.animations[0].name, true);
+        animationState.apply(skeleton);
       } else {
         animSelect.disabled = true;
       }
+      if (skeleton) skeleton.updateWorldTransform();
     }
 
     // ============================================================
@@ -578,6 +829,12 @@
     // 侧栏显示/隐藏
     document.getElementById("char-toggle").addEventListener("click", () => {
       document.body.classList.toggle("side-hidden");
+    });
+    document.getElementById("sidebar-close").addEventListener("click", () => {
+      document.body.classList.add("side-hidden");
+    });
+    document.getElementById("sidebar-backdrop").addEventListener("click", () => {
+      document.body.classList.add("side-hidden");
     });
 
     // 动作 / 皮肤
@@ -588,6 +845,8 @@
       if (!skeleton) return;
       skeleton.setSkinByName(e.target.value);
       skeleton.setSlotsToSetupPose();
+      if (animationState) animationState.apply(skeleton);
+      skeleton.updateWorldTransform();
     });
 
     // 缩放滑块
@@ -601,13 +860,17 @@
       document.getElementById("speed-val").textContent = currentSpeed.toFixed(1) + "x";
     });
 
-    // 拖动平移 + 滚轮缩放：canvas 需在 initWebGL() 之后才存在，故在此绑定
+    // 拖动平移 + 滚轮缩放 + 双指缩放：canvas 需在 initWebGL() 之后才存在，故在此绑定
+    syncViewportHeight();
     initWebGL();
     if (canvas) {
-      canvas.addEventListener("pointerdown", (e) => { if (e.button === 0 || e.pointerType !== "mouse") startDrag(e); });
-      canvas.addEventListener("pointermove", moveDrag);
-      canvas.addEventListener("pointerup", endDrag);
-      canvas.addEventListener("pointercancel", endDrag);
+      canvas.addEventListener("pointerdown", onPointerDown);
+      canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerup", onPointerUp);
+      canvas.addEventListener("pointercancel", onPointerUp);
+      // 阻止 iOS Safari 原生手势缩放干扰画布双指缩放
+      canvas.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+      canvas.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
       canvas.addEventListener("wheel", (e) => {
         e.preventDefault();
         if (!renderer) return;
